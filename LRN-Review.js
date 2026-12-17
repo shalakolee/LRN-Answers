@@ -1,4 +1,4 @@
-// LRN Review 5.0 • Standalone DevTools snippet
+// LRN Review 5.1 • Standalone DevTools snippet
 // Run once in the LRN launcher. Use lrnPanelClose() to stop and remove it.
 // lrnAnswers({watch:true}) restarts. lrnAnswers(courseData, options) uses supplied data.
 (() => {
@@ -6,7 +6,7 @@
   const ID = '__lrn_answers_panel__';
   const PREFS = '__lrn_answers_ui_prefs__',
     POSITION = '__lrn_answers_panel_state__';
-  const VERSION = '5.0';
+  const VERSION = '5.1';
   const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const object = (v) => v !== null && typeof v === 'object';
   const tidy = (v) =>
@@ -314,7 +314,8 @@
         attr(q, 'questionText', 'prompt', 'stem'),
       );
       const choices = choicesOf(q);
-      if (!question && !choices.length) return;
+      const { pairs, sorting } = readPairs(q);
+      if (!question && !choices.length && !pairs.length) return;
       const lessonId = attr(q, 'lessonId', 'lessonid') || m.lessonId || null;
       const pageId = attr(q, 'pageid', 'pageId', 'screenId') || m.pageId || null;
       const questionId = attr(q, 'id', 'questionId', 'questionid', 'qId', 'interactionId') || null;
@@ -331,7 +332,11 @@
         page: m.page || m.lesson || 'Question',
         pageId,
         questionId,
-        type: attr(q, 'type', 'questionType') || 'multipleChoice',
+        type:
+          attr(q, 'type', 'questionType') ||
+          (sorting ? 'sorting' : pairs.length ? 'matching' : 'multipleChoice'),
+        pairs,
+        sorting,
         context,
         question: question || 'Untitled question',
         choices,
@@ -346,6 +351,8 @@
         questionId,
         row.question,
         choices,
+        pairs,
+        sorting,
       ]);
       if (!seen.has(signature)) {
         seen.add(signature);
@@ -379,7 +386,7 @@
         ]).slice(-6);
       }
       const direct =
-        choiceKeys.some((k) => n[k] != null) &&
+        [...choiceKeys, ...pairKeys, ...destinationKeys, ...sourceKeys].some((k) => n[k] != null) &&
         (n.questionText || n.stem || n.prompt || typeof n.question === 'string');
       if (direct) addQuestion(n, next);
       for (const q of unwrap(n, questionKeys, [
@@ -395,6 +402,132 @@
     }
     walk(course, { context: [], page: '', lesson: '' }, 'course');
     return rows;
+  }
+  // Only use explicit source-to-target mappings. The order of the screen tiles
+  // is independent of the order of the course data.
+  const pairKeys = [
+    'pair',
+    'pairs',
+    'matchingPair',
+    'matchingPairs',
+    'matchPair',
+    'matchPairs',
+    'matches',
+    'match',
+    'mapping',
+    'mappings',
+  ];
+  const destinationKeys = [
+    'target',
+    'targets',
+    'dropTarget',
+    'dropTargets',
+    'category',
+    'categories',
+    'bucket',
+    'buckets',
+    'rightItems',
+    'rightItem',
+  ];
+  const sourceKeys = [
+    'dragItems',
+    'dragItem',
+    'draggables',
+    'draggable',
+    'cards',
+    'card',
+    'leftItems',
+    'leftItem',
+    'items',
+    'item',
+  ];
+  const valueFields = [
+    'source',
+    'left',
+    'term',
+    'target',
+    'right',
+    'definition',
+    'label',
+    'text',
+    '_',
+    'name',
+    'title',
+    'choiceText',
+  ];
+  const tileLabel = (v) => pick(v, v?.name, attr(v, 'label', 'name', 'text', 'title'));
+  function readPairs(q) {
+    const byId = new Map(),
+      mappings = new Map();
+    let sorting = /sort|categoriz|classif|bucket/i.test(attr(q, 'type', 'questionType'));
+    function add(a, b) {
+      const left = tileLabel(a),
+        right = tileLabel(b);
+      if (!left || !right || left === right) return;
+      if (!mappings.has(left)) mappings.set(left, right);
+      else if (mappings.get(left) !== right) mappings.set(left, null);
+    }
+    function register(item, isSource = false) {
+      const id = isSource
+          ? attr(item, 'id', 'itemId', 'sourceId')
+          : attr(item, 'id', 'targetId', 'categoryId', 'itemId'),
+        label = tileLabel(item);
+      if (id && label) byId.set(id, byId.has(id) && byId.get(id) !== label ? null : label);
+    }
+    const targets = unwrap(q, destinationKeys, valueFields);
+    const sources = unwrap(q, sourceKeys, valueFields);
+    for (const dst of targets) {
+      register(dst);
+      const members = unwrap(dst, sourceKeys, valueFields);
+      if (members.length) sorting = true;
+      for (const member of members) add(member, dst);
+    }
+    for (const src of sources) register(src, true);
+    const resolve = (id) => (byId.has(id) ? byId.get(id) : null);
+    function mapping(p, explicit) {
+      if (!object(p)) return;
+      const category = attr(p, 'categoryId', 'bucketId');
+      const to =
+        category || attr(p, 'correctTargetId', 'matchId', 'targetId', 'rightId', 'dropTargetId');
+      const from = attr(p, 'sourceId', 'leftId', 'dragItemId');
+      if (category || p.category || p.bucket) sorting = true;
+      const left = from
+        ? resolve(from)
+        : (p.$?.left ??
+          p.$?.source ??
+          p.$?.term ??
+          p.left ??
+          p.source ??
+          p.term ??
+          p.dragItem ??
+          p.card ??
+          p.item ??
+          p.choice ??
+          p);
+      const right = to
+        ? resolve(to)
+        : (p.$?.right ??
+          p.$?.target ??
+          p.$?.definition ??
+          p.$?.category ??
+          p.$?.match ??
+          p.right ??
+          p.target ??
+          p.matchText ??
+          p.correctMatch ??
+          p.definition ??
+          p.dropTarget ??
+          p.category ??
+          p.bucket ??
+          p.match ??
+          (explicit ? p.value : null));
+      if (right != null && typeof right !== 'boolean') add(left, right);
+    }
+    for (const p of unwrap(q, pairKeys, valueFields)) mapping(p, true);
+    for (const p of [...sources, ...unwrap(q, choiceKeys, arrayTextKeys)]) mapping(p, false);
+    const pairs = [...mappings].filter(([, b]) => b).map(([left, right]) => ({ left, right }));
+    if (new Set(pairs.map((p) => p.right)).size < pairs.length) sorting = true;
+    return { pairs, sorting: pairs.length > 0 && sorting };
   }
   // Read only same-origin documents. Frame contents can be replaced during navigation.
   function documents() {
@@ -618,7 +751,8 @@
       heads = new Set(),
       snippets = new Set(),
       options = new Set(),
-      groups = new Map();
+      groups = new Map(),
+      controls = [];
     let menu = false;
     for (const d of docs) {
       if ([...d.querySelectorAll('[class*="lessons-tiles-wrapper"]')].some(visible)) menu = true;
@@ -675,15 +809,26 @@
           .split(/\s+/)
           .map((id) => (id ? rendered(d.getElementById(id)) : ''))
           .join(' ');
+        const parent = el.parentElement;
+        const row =
+          parent && parent !== d.body && parent.querySelectorAll(answersSelector).length === 1
+            ? parent
+            : null;
         const label = tidy(
           labels.map(rendered).join(' ') ||
             el.getAttribute('aria-label') ||
             tidy(linked) ||
             t ||
-            rendered(el.closest('label,li')),
+            rendered(el.closest('label,li') || row),
         );
         if (!label || label.length > 600) continue;
         options.add(key(label));
+        const linkedEl = (el.getAttribute('aria-labelledby') || '')
+          .split(/\s+/)
+          .map((id) => id && d.getElementById(id))
+          .find(visible);
+        const target = labels[0] || linkedEl || (row && rendered(row) === label ? row : el);
+        controls.push({ el, target, label });
         const wrap =
           el.closest(
             'fieldset,[role=radiogroup],[role=group],form,[class*="quiz-item"],[class*="question-container"]',
@@ -726,6 +871,7 @@
       snippets: [...snippets],
       options,
       visibleRows,
+      controls,
     };
   }
   function detect(sheet, s) {
@@ -786,6 +932,534 @@
     if (options.size >= 2 && best.row.choices.length >= 2 && !best.score) return base;
     return { ...base, match: best.row, matchMethod: method + (candidates.length > 1 ? '+content' : '') };
   }
+  // Control only a visible HTML video. Playback credit belongs to the course.
+  function primaryVideo(docs) {
+    function area(v) {
+      const r = v.getBoundingClientRect(),
+        w = v.ownerDocument.defaultView;
+      return (
+        (Math.min(w.innerWidth, r.right) - Math.max(0, r.left)) *
+        (Math.min(w.innerHeight, r.bottom) - Math.max(0, r.top))
+      );
+    }
+    const visibleVideos = docs.flatMap((d) => [...d.querySelectorAll('video')]).filter(visible);
+    return (
+      visibleVideos.sort((a, b) => Number(a.paused) - Number(b.paused) || area(b) - area(a))[0] || null
+    );
+  }
+  function clockText(seconds) {
+    if (!Number.isFinite(seconds)) return '–:––';
+    const total = Math.floor(Math.max(0, seconds));
+    return Math.floor(total / 60) + ':' + String(total % 60).padStart(2, '0');
+  }
+  function videoControls(box, button, notify) {
+    const card = element(box, 'div', 'video');
+    card.hidden = true;
+    const line = element(card, 'div', 'videoLine');
+    const play = button(line, 'play', 'Play', 'Play or pause the visible video', async () => {
+      if (!ready()) return;
+      const v = video;
+      try {
+        if (v.paused) await v.play();
+        else v.pause();
+      } catch {
+        if (v === video) notify('Use the course player to start this video.');
+      }
+      paint();
+    });
+    const timing = element(line, 'span');
+    const rate = element(line, 'strong');
+    const progress = element(card, 'progress');
+    progress.setAttribute('aria-label', 'Playback position');
+    const speeds = element(card, 'div', 'speeds');
+    speeds.setAttribute('role', 'group');
+    speeds.setAttribute('aria-label', 'Playback speed');
+    const buttons = [1, 2, 4, 6, 10].map((value) => [
+      value,
+      button(speeds, 'speed-' + value, value + '×', 'Set video speed to ' + value + '×', () =>
+        choose(value),
+      ),
+    ]);
+    const reset = button(speeds, 'restore', 'Restore', 'Restore previous playback speed', () =>
+      choose(null),
+    );
+    const detail = element(card, 'div', 'videoDetail');
+    let video = null,
+      prior = null,
+      controller = null;
+    function paint() {
+      if (!video) return;
+      const v = video,
+        elapsed = v.currentTime || 0,
+        duration = Number.isFinite(v.duration) && v.duration > 0 ? v.duration : null;
+      const speed = v.playbackRate;
+      play.textContent = v.ended ? 'Replay' : v.paused ? 'Play' : 'Pause';
+      timing.textContent = clockText(elapsed) + ' / ' + clockText(duration);
+      rate.textContent = speed + '×';
+      if (duration) {
+        progress.max = duration;
+        progress.value = elapsed;
+      } else progress.removeAttribute('value');
+      const status = v.error
+        ? 'Playback error'
+        : v.ended
+          ? 'Ended'
+          : v.paused
+            ? 'Paused'
+            : v.readyState < 3
+              ? 'Loading'
+              : 'Playing';
+      detail.textContent = [
+        status,
+        duration && speed > 0 && !v.ended
+          ? clockText(Math.ceil((duration - elapsed) / speed)) + ' left at this speed'
+          : '',
+        speed > 4 ? 'Audio may mute' : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      for (const [value, b] of buttons) b.setAttribute('aria-pressed', String(speed === value));
+      reset.disabled = !prior || prior.applied !== speed;
+    }
+    function ready() {
+      if (video && visible(video) && documents().includes(video.ownerDocument)) return true;
+      notify('Bring the video into view and try again.');
+      schedule();
+      return false;
+    }
+    function restore() {
+      if (prior && video?.playbackRate === prior.applied) video.playbackRate = prior.original;
+      prior = null;
+    }
+    function choose(speed) {
+      if (!ready()) return;
+      try {
+        if (speed === null) restore();
+        else {
+          const original = prior?.applied === video.playbackRate ? prior.original : video.playbackRate;
+          video.playbackRate = speed;
+          prior = video.playbackRate === original ? null : { original, applied: video.playbackRate };
+          if (video.playbackRate !== speed) notify('The player is using ' + video.playbackRate + '×.');
+        }
+      } catch {
+        notify('This player declined the speed change.');
+      }
+      paint();
+    }
+    function sync(v) {
+      if (video === v) return;
+      controller?.abort();
+      try {
+        restore();
+      } catch {
+        prior = null;
+      }
+      video = v;
+      card.hidden = !v;
+      if (!v) return;
+      controller = new v.ownerDocument.defaultView.AbortController();
+      for (const event of [
+        'timeupdate',
+        'play',
+        'pause',
+        'playing',
+        'waiting',
+        'loadedmetadata',
+        'durationchange',
+        'ratechange',
+        'ended',
+        'error',
+        'emptied',
+      ]) {
+        v.addEventListener(
+          event,
+          () => {
+            if (prior && v.playbackRate !== prior.applied) {
+              prior = null;
+              notify('Player speed changed to ' + v.playbackRate + '×.');
+            }
+            paint();
+          },
+          { signal: controller.signal },
+        );
+      }
+      paint();
+    }
+    return { sync, hasVideo: () => !!video };
+  }
+  // Page annotations live in the lesson's own viewport. Never change the lesson's
+  // classes, checked state, handlers, or underlying layout.
+  const MARKS_ID = '__lrn_review_marks__';
+  const interactive = 'button,[role=button],label,' + answersSelector;
+  const cardSelector =
+    '[draggable=true],[data-dropzone],[data-target-id],[class*="drag" i],[class*="drop" i],[class*="match" i],[class*="card" i],[class*="tile" i],[class*="bucket" i],[class*="category" i]';
+  const optionSelector =
+    interactive +
+    ',[class*="answer" i],[class*="option" i],[class*="choice" i],[class*="radio" i],[class*="checkbox" i],[data-choice-id]';
+  const labelKey = (v) =>
+    tidy(v)
+      .normalize('NFKC')
+      .toLowerCase()
+      .replace(/[‘’]/g, "'")
+      .replace(/[“”]/g, '"')
+      .replace(/[\u200b\u00ad]/g, '')
+      .replace(/[.。]$/, '');
+  function pageTargets(q, docs, s) {
+    if (!q || (!q.correct.length && !q.pairs?.length)) return [];
+    const matching = !!q.pairs?.length;
+    const expected = matching ? q.pairs.flatMap((p) => [p.left, p.right]) : q.choices.map((c) => c.text);
+    const names = new Map();
+    for (const value of expected) {
+      const k = labelKey(value);
+      names.set(k, names.has(k) && names.get(k) !== value ? null : value);
+    }
+    function lookup(label) {
+      const k = labelKey(label);
+      if (names.has(k)) return names.get(k);
+      return names.get(k.replace(/^(?:\(?[a-z0-9]{1,2}[.)\]:]|[①-⑳])\s+/i, ''));
+    }
+    const candidates = [];
+    for (const doc of docs) {
+      if (!doc.body) continue;
+      const byLabel = new Map();
+      const prompt = [
+        ...doc.querySelectorAll(
+          'legend,p,h1,h2,h3,h4,[role=heading],[class*="prompt" i],[class*="question" i]',
+        ),
+      ].find((el) => visible(el) && key(rendered(el)) === key(q.question));
+      const scopeSelector =
+        '[data-question-id],[data-questionid],fieldset,[class*="question-container" i],[class*="quiz-item" i]';
+      const scope = prompt?.closest(scopeSelector);
+      function record(el, label) {
+        const value = lookup(label);
+        if (!value || !visible(el) || el.closest('nav,[role=navigation],[role=menu],#' + ID)) return;
+        const container = el.closest(scopeSelector);
+        if (scope && container && scope !== container && !scope.contains(container)) return;
+        const id =
+          container?.getAttribute('data-question-id') || container?.getAttribute('data-questionid');
+        if (id && q.questionId && id !== q.questionId) return;
+        let tile = el;
+        // Collapse inner text, decorative spans and their containing answer row.
+        for (let p = el.parentElement; p && p !== doc.body && p !== scope; p = p.parentElement) {
+          if (lookup(rendered(p)) !== value || !visible(p)) break;
+          if (p.querySelectorAll(answersSelector).length > 1) break;
+          if (
+            p.matches((matching ? cardSelector : optionSelector) + ',li,td,button,[role=button]') ||
+            p.querySelector(answersSelector)
+          )
+            tile = p;
+        }
+        if (!byLabel.has(value)) byLabel.set(value, new Set());
+        byLabel.get(value).add(tile);
+      }
+      if (!matching)
+        for (const { el, target, label } of s.controls) {
+          if (el.ownerDocument === doc) record(target, label);
+        }
+      const selector = matching
+        ? cardSelector + ',button,[role=button],li,td,span,p,div'
+        : optionSelector;
+      for (const el of doc.querySelectorAll(selector)) {
+        if (el.matches('input')) continue;
+        if (matching && el.childElementCount > 5) continue;
+        const raw = el.textContent;
+        if (
+          !lookup(raw) &&
+          !lookup(el.getAttribute('aria-label')) &&
+          (!el.childElementCount || (matching && raw.length > 1800))
+        )
+          continue;
+        if (!visible(el)) continue;
+        const name = rendered(el);
+        if (lookup(name)) record(el, name);
+        else if (el.hasAttribute('aria-label')) record(el, el.getAttribute('aria-label'));
+      }
+      const unique = new Map();
+      for (const [label, els] of byLabel) {
+        const outer = [...els].filter(
+          (el) => ![...els].some((other) => other !== el && other.contains(el)),
+        );
+        if (outer.length === 1) unique.set(label, outer[0]);
+      }
+      const definiteId =
+        q.questionId &&
+        [...doc.querySelectorAll('[data-question-id],[data-questionid]')].some(
+          (e) =>
+            visible(e) &&
+            (e.getAttribute('data-question-id') || e.getAttribute('data-questionid')) === q.questionId,
+        );
+      if (!unique.size || (!prompt && !definiteId && unique.size < 2 && expected.length > 1)) continue;
+      // Prefer the question's document over unrelated launcher controls.
+      candidates.push({ unique, score: (definiteId ? 2000 : 0) + (prompt ? 1000 : 0) + unique.size });
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    if (!candidates.length || candidates[0].score === candidates[1]?.score) return [];
+    const found = candidates[0].unique;
+    if (!matching)
+      return q.correct
+        .filter((name) => found.has(name))
+        .map((name) => ({ a: found.get(name), kind: 'choice' }));
+    let pairs = q.pairs
+      .map(({ left, right }, i) => ({
+        a: found.get(left),
+        b: found.get(right),
+        n: i + 1,
+        kind: q.sorting ? 'sort' : 'pair',
+      }))
+      .filter((p) => p.a && p.b && p.a !== p.b && !p.a.contains(p.b) && !p.b.contains(p.a));
+    if (q.sorting && pairs.length > 1) {
+      const active = pairs.filter((p) =>
+        p.a.matches('[aria-grabbed=true],[data-active=true],.active,:focus-within,:hover'),
+      );
+      if (active.length === 1) pairs = active;
+      else if (new Set(pairs.map((p) => p.b)).size !== pairs.length) return [];
+    }
+    return pairs;
+  }
+
+  let artwork = null;
+  function removeMarks() {
+    artwork?.destroy();
+    artwork = null;
+  }
+  function syncMarks(q, docs, s) {
+    const entries = state.options.renderPanel && state.options.graphics ? pageTargets(q, docs, s) : [];
+    const doc = entries[0]?.a.ownerDocument;
+    if (!doc || artwork?.doc !== doc || !artwork?.host.isConnected) removeMarks();
+    if (doc) {
+      artwork ??= makeArtwork(doc);
+      artwork.set(entries);
+    }
+    return { markCount: entries.length, markedPairs: entries.map((e) => e.n).filter(Boolean) };
+  }
+  function makeArtwork(doc) {
+    const w = doc.defaultView;
+    doc.getElementById(MARKS_ID)?.remove();
+    const host = doc.createElement('div');
+    host.id = MARKS_ID;
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText =
+      'all:initial!important;position:fixed!important;inset:0!important;z-index:2147483646!important;pointer-events:none!important;overflow:hidden!important;user-select:none!important;';
+    const root = host.attachShadow({ mode: 'open' });
+    function svg(parent, tag, attrs) {
+      const el = doc.createElementNS('http://www.w3.org/2000/svg', tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+      parent.append(el);
+      return el;
+    }
+    const layer = svg(root, 'svg', {
+      width: '100%',
+      height: '100%',
+      style: 'display:block;pointer-events:none;overflow:hidden',
+      focusable: 'false',
+    });
+    doc.body.append(host);
+    let items = [],
+      frame = 0,
+      last = '',
+      focus = 0;
+    const green = '#008550',
+      deep = '#006640';
+    function rect(el) {
+      if (!visible(el)) return null;
+      const r = el.getBoundingClientRect();
+      let l = Math.max(0, r.left),
+        t = Math.max(0, r.top),
+        b = Math.min(w.innerHeight, r.bottom),
+        right = Math.min(w.innerWidth, r.right);
+      for (let p = el.parentElement; p && p !== doc.body; p = p.parentElement) {
+        const style = w.getComputedStyle(p);
+        if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+        const box = p.getBoundingClientRect();
+        if (/auto|scroll|clip|hidden/.test(style.overflowX)) {
+          l = Math.max(l, box.left);
+          right = Math.min(right, box.right);
+        }
+        if (/auto|scroll|clip|hidden/.test(style.overflowY)) {
+          t = Math.max(t, box.top);
+          b = Math.min(b, box.bottom);
+        }
+      }
+      if (right - l < 4 || b - t < 4) return null;
+      return { l, r: right, t, b, x: (l + right) / 2, y: (t + b) / 2 };
+    }
+    function badge(g, x, y, value) {
+      x = Math.max(14, Math.min(w.innerWidth - 14, x));
+      y = Math.max(14, Math.min(w.innerHeight - 14, y));
+      svg(g, 'circle', { cx: x, cy: y, r: 12, fill: deep, stroke: 'white', 'stroke-width': 2 });
+      svg(g, 'text', {
+        x,
+        y: y + 4.5,
+        fill: 'white',
+        'text-anchor': 'middle',
+        'font-family': 'system-ui, sans-serif',
+        'font-size': value === '✓' ? 15 : 12,
+        'font-weight': 750,
+      }).textContent = value;
+    }
+    function outline(g, r) {
+      const box = { x: r.l - 3, y: r.t - 3, width: r.r - r.l + 6, height: r.b - r.t + 6, rx: 9 };
+      svg(g, 'rect', { ...box, fill: 'none', stroke: 'white', 'stroke-width': 6 });
+      svg(g, 'rect', {
+        ...box,
+        fill: '#20d88a',
+        'fill-opacity': 0.14,
+        stroke: green,
+        'stroke-width': 3,
+      });
+    }
+    function connect(g, a, b, kind, n, count) {
+      const dir = b.x > a.x ? 1 : -1;
+      const dx = dir === 1 ? b.l - a.r : a.l - b.r;
+      const vertical = kind === 'sort' && dx < 34;
+      const sign = vertical ? Math.sign(b.y - a.y) : dir;
+      const gap = vertical ? (sign > 0 ? b.t - a.b : a.t - b.b) : dx;
+      if (gap < 24) return;
+      const stagger =
+        count > 1 && Math.abs(b.y - a.y) > 38 ? Math.min(7, (a.b - a.t) / 5, (b.b - b.t) / 5) : 0;
+      const start = vertical ? (sign > 0 ? a.b : a.t) : sign > 0 ? a.r : a.l;
+      const end = vertical ? (sign > 0 ? b.t : b.b) : sign > 0 ? b.l : b.r;
+      const x = start + sign * 5,
+        y = vertical ? a.x : a.y - stagger;
+      const u = end - sign * 5,
+        v = vertical ? b.x : b.y + stagger;
+      const lane = (x + u) / 2 + (count > 1 ? ((n % count) / (count - 1) - 0.5) * gap * 0.38 : 0);
+      const d =
+        'M ' +
+        x +
+        ' ' +
+        y +
+        ' C ' +
+        lane +
+        ' ' +
+        y +
+        ' ' +
+        lane +
+        ' ' +
+        v +
+        ' ' +
+        (u - sign * 6) +
+        ' ' +
+        v;
+      const tip = 'M ' + u + ' ' + v + ' l ' + -sign * 9 + ' -5 v 10 Z';
+      const path = svg(g, 'g', {
+        'data-arrow': '',
+        transform: vertical ? 'matrix(0 1 1 0 0 0)' : 'translate(0 0)',
+      });
+      for (const halo of [true, false]) {
+        const color = halo ? 'white' : green;
+        svg(path, 'path', {
+          d,
+          stroke: color,
+          'stroke-width': halo ? 7 : 3.2,
+          'stroke-linecap': 'round',
+          fill: 'none',
+        });
+        svg(path, 'path', {
+          d: tip,
+          fill: color,
+          stroke: color,
+          'stroke-width': halo ? 5 : 1.3,
+          'stroke-linejoin': 'round',
+        });
+        svg(path, 'circle', { cx: x, cy: y, r: halo ? 6 : 4, fill: color });
+      }
+    }
+    function paint() {
+      const data = items.map(({ a, b, n, kind }) => ({ a: rect(a), b: b ? rect(b) : null, n, kind }));
+      const stamp = JSON.stringify([w.innerWidth, w.innerHeight, focus, data]);
+      if (last === stamp) return;
+      last = stamp;
+      layer.replaceChildren();
+      data.sort((a, b) => Number(b.n !== focus) - Number(a.n !== focus));
+      for (const { a, b, n, kind } of data) {
+        if (!a || (kind !== 'choice' && !b)) continue;
+        const g = svg(layer, 'g', {
+          'data-mark': kind,
+          'data-pair': n || 0,
+          opacity: focus && n !== focus ? 0.17 : 1,
+        });
+        if (kind === 'choice') {
+          outline(g, a);
+          badge(g, a.r + 18 <= w.innerWidth - 14 ? a.r + 18 : a.l - 18, a.y, '✓');
+          continue;
+        }
+        if (kind === 'sort' || n === focus) outline(g, b);
+        if (n === focus) outline(g, a);
+        connect(g, a, b, kind, n, data.length);
+        const reversed = a.x > b.x;
+        if (kind === 'sort' && data.length === 1) badge(g, b.r - 8, b.t + 3, '✓');
+        else {
+          badge(g, reversed ? a.r + 17 : a.l - 17, a.y, String(n));
+          badge(g, reversed ? b.l - 17 : b.r + 17, b.y, String(n));
+        }
+      }
+    }
+    function queue() {
+      if (!frame)
+        frame = w.requestAnimationFrame(() => {
+          frame = 0;
+          paint();
+        });
+    }
+    function trace(n) {
+      if (n && !items.some((p) => p.n === n)) n = 0;
+      if (focus === n) return;
+      focus = n;
+      queue();
+      for (const row of panel?.host.shadowRoot.querySelectorAll('[data-link]') || [])
+        row.classList.toggle('traced', Number(row.dataset.link) === n);
+    }
+    function pointer(e) {
+      if (e.target === panel?.host) return;
+      const item = items.find((p) => p.n && (p.a.contains(e.target) || p.b.contains(e.target)));
+      trace(item?.n || 0);
+      if (e.buttons) queue();
+    }
+    const ctl = new w.AbortController();
+    const opts = { passive: true, capture: true, signal: ctl.signal };
+    for (const event of [
+      'scroll',
+      'resize',
+      'dragover',
+      'dragend',
+      'drop',
+      'pointerup',
+      'transitionend',
+      'animationend',
+    ])
+      w.addEventListener(event, queue, opts);
+    doc.addEventListener('pointermove', pointer, opts);
+    doc.addEventListener('pointerleave', () => trace(0), opts);
+    const observer = w.ResizeObserver && new w.ResizeObserver(queue);
+    return {
+      doc,
+      host,
+      trace,
+      set(next) {
+        if (
+          next.length !== items.length ||
+          next.some((p, i) => p.a !== items[i].a || p.b !== items[i].b || p.n !== items[i].n)
+        ) {
+          trace(0);
+          observer?.disconnect();
+          for (const p of next) {
+            observer?.observe(p.a);
+            if (p.b) observer?.observe(p.b);
+          }
+        }
+        items = next;
+        paint();
+      },
+      destroy() {
+        trace(0);
+        ctl.abort();
+        observer?.disconnect();
+        if (frame) w.cancelAnimationFrame(frame);
+        host.remove();
+      },
+    };
+  }
   function copyString(rows) {
     return rows
       .map((q, i) =>
@@ -793,6 +1467,7 @@
           i + 1 + '. ' + q.lesson + (q.page && q.lesson !== q.page ? ' / ' + q.page : ''),
           q.context,
           q.question,
+          ...(q.pairs || []).map(({ left, right }) => left + ' → ' + right),
           ...q.choices.map(
             (c) => (c.isCorrect === true ? '[✓] ' : c.isCorrect === false ? '[×] ' : '[ ] ') + c.text,
           ),
@@ -846,7 +1521,7 @@
       `
  *{box-sizing:border-box} [hidden]{display:none!important}
  section{width:min(392px,calc(100vw - 24px));height:min(610px,calc(100vh - 36px));max-height:calc(100vh - 24px);max-width:calc(100vw - 24px);
-   min-width:min(304px,calc(100vw - 24px));min-height:min(254px,calc(100vh - 24px));resize:both;overflow:hidden;
+   min-width:min(304px,calc(100vw - 24px));min-height:min(365px,calc(100vh - 24px));resize:both;overflow:hidden;
    display:flex;flex-direction:column;background:#fff;color:#192942;border:1px solid #cad6df;border-radius:16px;
    box-shadow:0 12px 42px #081b3433,0 2px 8px #081b3422;text-align:left;font:13px/1.45 system-ui,sans-serif;overflow-wrap:anywhere}
  header,nav,footer,.tools,.choice,.bar,button{display:flex;align-items:center;gap:6px}
@@ -859,6 +1534,7 @@
  button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid #0b89b1;outline-offset:1px}
  header button{font-size:16px;min-width:28px;padding:4px;color:white}
  header button:hover{background:#ffffff20}
+ @media(max-height:480px){section:not(.mini){overflow:auto}.list{flex:none;overflow:visible}.title,nav,header,footer{flex:none}}
  section.mini{width:auto!important;min-width:0;min-height:0;height:auto!important;resize:none}
  .mini>*:not(header){display:none}.mini .title{display:none}
  .title{font-weight:650;padding:12px 14px 0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:none}
@@ -869,6 +1545,21 @@
  .tools button{font-size:11px;padding:7px 4px}
  input{flex:1;min-width:0;width:100%;background:white;border:1px solid #cbd8e4;border-radius:8px;padding:7px}
  .bar{color:#51657a;padding:9px 15px;font-size:11.5px;flex:none}
+ .video{margin:0 13px 10px;border:1px solid #cddce5;background:#f2f7fb;border-radius:11px;padding:9px 11px;flex:none}
+ .videoLine,.speeds{display:flex;align-items:center;gap:5px;font-size:12px;font-variant-numeric:tabular-nums}
+ .videoLine span{margin-right:auto}.videoLine strong{color:#006640}
+ .video button{font-size:12px;padding:5px 7px;background:white;color:#224467;border:1px solid #d5e2ec;flex:auto}
+ .videoLine button{flex:none;background:#173857;color:white;min-width:58px}
+ .video button[aria-pressed=true]{background:#006640;color:white;border-color:#006640}
+ .video button:hover{box-shadow:0 0 0 1px #008550}.video button:disabled{box-shadow:none}
+ .video progress{display:block;width:100%;height:7px;accent-color:#008550;margin:8px 0}
+ .videoDetail{font-size:11px;margin-top:6px;color:#46617a}
+ .speeds{flex-wrap:wrap}.marks{font-size:11.5px;color:#51657a;display:flex;align-items:center;justify-content:space-between;padding:0 14px 10px;gap:8px}
+ .marks button{padding:5px 9px;flex:none;background:#edf2f7}
+ .marks button[aria-pressed=true]{background:#def6ec;color:#07513b}
+ .connection{display:flex;align-items:center;gap:9px;border-radius:9px;background:#f0f5f9;padding:9px;margin:6px 0}
+ .connection b{border-radius:50%;background:#006640;color:white;width:23px;height:23px;line-height:23px;text-align:center;flex-shrink:0}
+ .connection span{display:block;color:#006640}.connection.traced,.connection:focus-visible{background:#def6ec;outline:2px solid #008550}
  .list{overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;flex:1;padding:0 13px 12px}
  details{margin-bottom:7px}
  summary{cursor:pointer;font-weight:650;padding:8px 3px;color:#224467}
@@ -926,6 +1617,20 @@
     button(tools, 'collapseall', 'Collapse', 'Collapse lessons', () => expandAll(false));
     const summary = element(box, 'div', 'bar');
     summary.setAttribute('role', 'status');
+    const markBar = element(box, 'div', 'marks');
+    const marks = button(
+      markBar,
+      'graphics',
+      'Page marks',
+      'Toggle highlights, badges and arrows on the lesson',
+      () => {
+        state.options.graphics = !state.options.graphics;
+        storage.set(PREFS, { ...storage.get(PREFS), graphics: state.options.graphics });
+        update();
+      },
+    );
+    const markInfo = element(markBar, 'span');
+    const video = videoControls(box, button, notify);
     const body = element(box, 'div', 'list');
     const note = element(box, 'div', 'notice');
     note.setAttribute('role', 'status');
@@ -997,7 +1702,24 @@
         element(row, 'b', '', good ? '✓' : String(i + 1));
         element(row, 'span', '', c.text);
       }
-      if (!q.correct.length) element(el, 'div', 'small', 'No answer is marked in the available data.');
+      const marked = selected ? state.result.current.markedPairs : [];
+      for (const [i, pair] of (q.pairs || []).entries()) {
+        if (q.sorting && currentOnly && marked?.length && !marked.includes(i + 1)) continue;
+        const row = element(el, 'div', 'connection');
+        element(row, 'b', '', String(i + 1));
+        const names = element(row, 'div');
+        element(names, 'strong', '', pair.left);
+        element(names, 'span', '', (q.sorting ? 'Drag to ' : '→ ') + pair.right);
+        if (selected && marked?.includes(i + 1)) {
+          row.dataset.link = String(i + 1);
+          row.tabIndex = 0;
+          for (const ev of ['pointerenter', 'focus'])
+            row.addEventListener(ev, () => artwork?.trace(i + 1));
+          for (const ev of ['pointerleave', 'blur']) row.addEventListener(ev, () => artwork?.trace(0));
+        }
+      }
+      if (!q.correct.length && !q.pairs?.length)
+        element(el, 'div', 'small', 'No answer is marked in the available data.');
       if (state.options.showIds)
         element(
           el,
@@ -1024,10 +1746,35 @@
         const filter = key(search.value);
         rows = rows.filter((q) =>
           key(
-            [q.lesson, q.page, q.question, q.context, ...q.choices.map((c) => c.text)].join(' '),
+            [
+              q.lesson,
+              q.page,
+              q.question,
+              q.context,
+              ...q.choices.map((c) => c.text),
+              ...(q.pairs || []).flatMap((p) => [p.left, p.right]),
+            ].join(' '),
           ).includes(filter),
         );
       }
+      const count = r?.current.markCount || 0;
+      marks.setAttribute('aria-pressed', String(state.options.graphics));
+      marks.textContent = state.options.graphics ? '✓ Page marks on' : 'Page marks off';
+      markInfo.textContent = !state.options.graphics
+        ? ''
+        : count
+          ? count +
+            (match?.pairs?.length
+              ? count === 1
+                ? ' link'
+                : ' links'
+              : count === 1
+                ? ' choice'
+                : ' choices') +
+            ' marked'
+          : match?.correct.length || match?.pairs?.length
+            ? 'No unique visible target'
+            : '';
       title.textContent = r?.courseTitle || document.title || 'Course';
       title.title = title.textContent;
       status.textContent = state.busy ? 'Loading' : state.watching ? '● Live' : 'Paused';
@@ -1051,7 +1798,9 @@
             .filter(Boolean)
             .join(' · ');
       body.replaceChildren();
-      if (!rows.length) {
+      if (!rows.length && currentOnly && video.hasVideo()) {
+        element(body, 'div', 'empty', 'Use the video controls above. The course tracks completion.');
+      } else if (!rows.length) {
         const empty = state.busy
           ? 'Waiting for the player…'
           : currentOnly && r?.sheet.length
@@ -1147,6 +1896,7 @@
     return {
       host,
       draw,
+      video,
       reset() {
         currentOnly = state.options.onlyCurrent;
         groups.clear();
@@ -1155,6 +1905,7 @@
         draw(true);
       },
       destroy() {
+        video.sync(null);
         clearTimeout(messageTimer);
         resize?.disconnect();
         window.removeEventListener('resize', fit);
@@ -1204,6 +1955,9 @@
       totalQuestions: state.result?.totalQuestions,
       pageId: state.result?.current.pageId,
       matchMethod: state.result?.current.matchMethod,
+      video: panel?.video.hasVideo() || false,
+      markCount: state.result?.current.markCount,
+      graphics: state.options.graphics,
       candidates: state.result?.current.narrowedMatchCount,
       issue: state.issue || null,
     };
@@ -1240,7 +1994,19 @@
           'data-questionid',
         ],
       });
-      const events = ['load', 'change', 'scroll', 'resize', 'hashchange', 'popstate', 'pageshow'];
+      const events = [
+        'load',
+        'change',
+        'drop',
+        'dragend',
+        'pointerup',
+        'focusin',
+        'scroll',
+        'resize',
+        'hashchange',
+        'popstate',
+        'pageshow',
+      ];
       for (const name of events) w.addEventListener(name, schedule, { capture: true, passive: true });
       bindings.set(d, () => {
         observer.disconnect();
@@ -1260,6 +2026,8 @@
     }, 140);
   }
   function stop() {
+    removeMarks();
+    panel?.video.sync(null);
     state.watching = false;
     clearInterval(tick);
     clearTimeout(queued);
@@ -1334,12 +2102,18 @@
       debuggerLitePanel: s.dbg,
     };
     state.result = result;
+    const media = state.options.renderPanel ? primaryVideo(docs) : null;
+    Object.assign(current, syncMarks(current.match, docs, s));
     const next = JSON.stringify([
       result.courseTitle,
       source,
       source ? sheet.indexOf(current.match) : sheet,
       current.pageId,
+      !!media,
       current.matchMethod,
+      current.markCount,
+      current.markedPairs,
+      state.options.graphics,
       s.dbg?.hidden,
       state.issue,
       state.busy,
@@ -1353,6 +2127,7 @@
       panel = createPanel();
       signature = '';
     }
+    panel?.video.sync(media);
     if (next !== signature) {
       signature = next;
       panel?.draw();
@@ -1400,10 +2175,14 @@
     return report(update());
   }
   function load(force = false) {
+    removeMarks();
     cancel();
     const info = launcher();
     const changed = activeKey && info.key !== activeKey;
-    if (changed) manual = null;
+    if (changed) {
+      manual = null;
+      panel?.video.sync(null);
+    }
     activeKey = info.key;
     embeddedSignature = '';
     signature = '';
@@ -1429,6 +2208,7 @@
     const defaults = {
       onlyCurrent: prefs.onlyCurrent !== false,
       showIds: !!prefs.showIds,
+      graphics: prefs.graphics !== false,
       watch: false,
       debug: false,
       logAll: false,
@@ -1467,6 +2247,7 @@
     lrnFetchDebug: diagnostics,
     lrnWatchStop() {
       stop();
+      if (state.result) Object.assign(state.result.current, { markCount: 0, markedPairs: [] });
       panel?.draw();
     },
     lrnPanelClose: close,

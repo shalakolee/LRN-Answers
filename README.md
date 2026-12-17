@@ -2,7 +2,7 @@
 
 [**Open LRN-Review.js**](./LRN-Review.js) · [View raw script](https://raw.githubusercontent.com/shalakolee/LRN-Answers/main/LRN-Review.js)
 
-LRN Review 5.0 is a standalone JavaScript snippet for reviewing questions in an LRN course you have access to. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
+LRN Review 5.1 is a standalone browser script for courses you can access. It shows answer highlights and matching arrows directly on compatible lessons and adds playback controls for visible videos. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
 
 ## Open the page console
 
@@ -26,6 +26,26 @@ In Safari, first enable **Safari → Settings → Advanced → Show features for
 
 **Optional shortcut for repeat use** — If your developer tools support saved snippets, save the script as **LRN Review** and run it from the course tab. In Chrome and Edge, look under **Sources → Snippets**.
 
+## On-page graphics
+
+**Page marks** is on by default. Toggle it in the panel to hide or restore the graphics. Your browser remembers the setting. Minimize the panel to keep the lesson in view. Closing the panel clears its marks.
+
+| Activity | What to look for |
+| --- | --- |
+| Single or multiple choice | A green outline and checkmark on each visible choice explicitly marked correct in the course data. |
+| Matching | Green arrows link cards, with the same number on both ends. Hover over a card or focus its row in the panel to isolate a pair. On narrow layouts, use the numbers when there is no space for an arrow. |
+| Sorting | The current card points to its category when the player exposes an explicit mapping. **Current** shows the identified card and destination. **All** lists the available mappings. |
+
+Click or drag the lesson controls normally. The graphics let pointer events pass through. If labels repeat, scroll both cards into view and check **Current**. The script leaves ambiguous targets unmarked.
+
+## Video controls
+
+Bring a supported HTML video into view to show **Play**, **Pause**, speed presets (**1×**, **2×**, **4×**, **6×**, **10×**) and **Restore**. The panel shows the actual playback speed, elapsed time and estimated time remaining at that rate. When multiple videos are visible, the panel prioritizes a playing video, then the largest visible player.
+
+**Restore** returns to the rate in use before the first speed change. The script also attempts to restore that rate when the video leaves view, you switch videos or you close the panel. A later speed change in the native player takes precedence.
+
+Some players limit playback speed or mute audio at high rates. If the controls are missing, start the video in the course player and bring it into view. Videos inside inaccessible frames or custom players may only work through their native controls. The course determines completion. The timer estimates playback time only.
+
 ## Use the panel
 
 - **Current** follows the question on screen. A green check means the available data marks the choice as correct. Several choices can have checks. Unmarked choices stay neutral. If several questions match equally, use **All** to search by wording.
@@ -38,7 +58,7 @@ In Safari, first enable **Safari → Settings → Advanced → Show features for
 
 The script recognizes common LRN JSON and XML structures for topics, lessons, pages, quizzes, adaptive questions and assessments. It checks supported player objects and embedded JSON. If needed, on an HTTPS launcher at `course.lrn.com` or a subdomain with a numeric course ID, it uses the signed-in player's same-origin session verification and course data requests. It does not persist authentication tokens or send course data to another service. The browser stores view and layout preferences locally. Copying text puts it on your clipboard.
 
-**Visible page** means the panel is using accessible controls on screen. It cannot confirm the right choices from those controls alone. A custom template, isolated frame, image-only activity, server-only grading or a player that supplies only one lesson may limit coverage. The panel does not infer missing answer keys. Green checks appear inside the panel.
+**Visible page** means the panel is using accessible controls on screen. It cannot confirm the right choices from those controls alone. A custom template, isolated frame, image-only activity, server-only grading or a player that supplies only one lesson may limit coverage. The panel does not infer missing answer keys. A panel entry can appear without a page mark if the script cannot locate a unique visible control in an accessible frame.
 
 ## Troubleshooting
 
@@ -48,10 +68,11 @@ Optional commands in the DevTools console after running the snippet
 
 | Command | Effect |
 | --- | --- |
-| `lrnPageDebug()` | Show version, frame document count, source, match method, loading status and errors. |
-| `lrnWatchStop()` | Pause tracking while keeping the panel open. |
+| `lrnPageDebug()` | Show version, frame document count, source, match method, mark count, video detection and errors. |
+| `lrnWatchStop()` | Pause tracking and remove on-page marks and video controls while keeping the panel open. |
 | `lrnPanelClose()` | Stop tracking, cancel pending requests and remove the panel. |
 | `lrnAnswers({watch:true})` | Restart automatic detection and tracking. |
+| `lrnAnswers({watch:true, graphics:false})` | Start with page marks hidden. |
 | `await lrnFetch({watch:true})` | Request a fresh copy from a supported launcher. |
 | `await lrnAnswers(myCourseData, {watch:true})` | Use your own course object, JSON string or XML string in place of automatic lookup. |
 

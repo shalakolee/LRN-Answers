@@ -4,13 +4,27 @@
 
 LRN Review 5.0 is a standalone JavaScript snippet for reviewing questions in an LRN course you have access to. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
 
-## Run in Microsoft Edge
+## Open the page console
 
-1. Open your signed-in course and wait for the lesson to appear. If you already ran the previous script in this tab, save your progress and reload once to clear any old listeners.
-2. Open DevTools with **Option + Command + I** on Mac or **Ctrl + Shift + I** on Windows.
-3. Under **Sources → Snippets**, create a snippet named **LRN Review**. If Snippets is hidden, look in the overflow menu of the Sources sidebar.
-4. Copy the [raw script](https://raw.githubusercontent.com/shalakolee/LRN-Answers/main/LRN-Review.js), paste it into the snippet, save it and run with **Command + Enter** on Mac or **Ctrl + Enter** on Windows. Leave the execution context at the top-level launcher. The script checks accessible nested frames automatically.
-5. Reuse the same saved snippet for other courses. Run it again after a full reload or in a new tab. Within the same page it watches for lesson and launcher changes.
+Use the developer tools for the course tab. The shortcuts below open the page console in modern desktop browsers.
+
+| Browser | Windows or Linux | macOS |
+| --- | --- | --- |
+| [Chrome](https://developer.chrome.com/docs/devtools/shortcuts) or [Edge](https://learn.microsoft.com/en-us/microsoft-edge/devtools/shortcuts/) | Ctrl + Shift + J | Command + Option + J |
+| [Firefox Web Console](https://source.firefox.dev/docs/devtools-user/keyboard_shortcuts/index.html) | Ctrl + Shift + K | Command + Option + K |
+| [Safari Web Inspector](https://webkit.org/web-inspector/enabling-web-inspector/) | — | Command + Option + I, then select **Console** |
+
+In Safari, first enable **Safari → Settings → Advanced → Show features for web developers**. In other desktop browsers, look for **Developer Tools → Console**. Browser settings, player versions and frame access can affect which features work.
+
+## Run LRN Review
+
+1. Open [LRN-Review.js](./LRN-Review.js), review the code and copy the complete [raw script](https://raw.githubusercontent.com/shalakolee/LRN-Answers/main/LRN-Review.js).
+2. Open your signed-in course and wait for the lesson to appear. If you ran an older version in this tab, save your progress and reload once to clear its listeners.
+3. Open the page console using the table above. **Stay in the top-level course launcher**. The script checks accessible nested frames automatically.
+4. Paste the complete script into the console and press **Enter**. Look for the **LRN Review** panel.
+5. Run the script again after a full reload or in a new tab. Within the same page, the panel follows lesson and launcher changes.
+
+**Optional shortcut for repeat use** — If your developer tools support saved snippets, save the script as **LRN Review** and run it from the course tab. In Chrome and Edge, look under **Sources → Snippets**.
 
 ## Use the panel
 

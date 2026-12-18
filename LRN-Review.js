@@ -1,4 +1,4 @@
-// LRN Review 5.2 • Standalone DevTools snippet
+// LRN Review 5.3 • Standalone DevTools snippet
 // Run once in the LRN launcher. Use lrnPanelClose() to stop and remove it.
 // lrnAnswers({watch:true}) restarts. lrnAnswers(courseData, options) uses supplied data.
 (() => {
@@ -6,7 +6,7 @@
   const ID = '__lrn_answers_panel__';
   const PREFS = '__lrn_answers_ui_prefs__',
     POSITION = '__lrn_answers_panel_state__';
-  const VERSION = '5.2';
+  const VERSION = '5.3';
   const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const object = (v) => v !== null && typeof v === 'object';
   const tidy = (v) =>
@@ -61,6 +61,14 @@
     'description',
   ];
   const entityDecoder = document.createElement('textarea');
+  // Course authors can paste HTML with invisible clipboard comments around
+  // a statement or inside a word. Remove comments before stripping tags.
+  function stripMarkup(s) {
+    return s
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/<\/?(?:b|i|u|em|strong|span|a|sup|sub)\b[^>]*>/gi, '')
+      .replace(/<\/?[a-z][^>]*>/gi, ' ');
+  }
   function text(v, depth = 0) {
     if (depth > 6 || v == null) return '';
     if (Array.isArray(v)) return uniq(v.map((x) => text(x, depth + 1))).join(' ');
@@ -71,9 +79,7 @@
       }
       return '';
     }
-    let s = String(v)
-      .replace(/<\/?(?:b|i|u|em|strong|span|a|sup|sub)\b[^>]*>/gi, '')
-      .replace(/<\/?[a-z][^>]*>/gi, ' ');
+    let s = stripMarkup(String(v));
     if (s.includes('&')) {
       // Decode entities without parsing course markup as elements.
       try {
@@ -82,6 +88,9 @@
       } catch {
         s = s.replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&');
       }
+      // XML/JSON may also encode the clipboard delimiters as character references.
+      if (s.includes('<!--')) s = stripMarkup(s);
+      s = s.replace(/&lt;!--\s*(?:start|end)fragment\s*--&gt;/gi, '');
     }
     return tidy(s);
   }

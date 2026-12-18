@@ -2,7 +2,7 @@
 
 [**Open LRN-Review.js**](./LRN-Review.js) · [View raw script](https://raw.githubusercontent.com/shalakolee/LRN-Answers/main/LRN-Review.js)
 
-LRN Review 5.2 is a standalone browser script for courses you can access. It shows answer highlights and matching arrows directly on compatible lessons and adds playback controls for visible videos. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
+LRN Review 5.3 is a standalone browser script for courses you can access. It shows answer highlights and matching arrows directly on compatible lessons and adds playback controls for visible videos. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
 
 ## Open the page console
 
@@ -61,6 +61,8 @@ The script recognizes common LRN JSON and XML structures for topics, lessons, pa
 **Visible page** means the panel is using accessible controls on screen. It cannot confirm the right choices from those controls alone. A custom template, isolated frame, image-only activity, server-only grading or a player that supplies only one lesson may limit coverage. The panel does not infer missing answer keys. A panel entry can appear without a page mark if the script cannot locate a unique visible control in an accessible frame.
 
 ## Troubleshooting
+
+If **All** shows `StartFragment` or `EndFragment` around a question, replace your saved snippet with the latest script and run it again. Version 5.3 strips invisible HTML comments from prompts, context and answer labels before matching. You can check the running version with `lrnPageDebug().version`.
 
 For scenarios split across paragraphs, keep the story, closing question and answer rows in view together. The script reads visible text within each accessible frame. It uses the scenario to distinguish questions with identical Yes/No choices.
 

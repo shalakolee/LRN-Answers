@@ -2,7 +2,7 @@
 
 [**Open LRN-Review.js**](./LRN-Review.js) · [View raw script](https://raw.githubusercontent.com/shalakolee/LRN-Answers/main/LRN-Review.js)
 
-LRN Review 5.1 is a standalone browser script for courses you can access. It shows answer highlights and matching arrows directly on compatible lessons and adds playback controls for visible videos. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
+LRN Review 5.2 is a standalone browser script for courses you can access. It shows answer highlights and matching arrows directly on compatible lessons and adds playback controls for visible videos. Use it where your course rules permit review tools. The script never selects answers, submits forms, or updates completion records.
 
 ## Open the page console
 
@@ -49,7 +49,7 @@ Some players limit playback speed or mute audio at high rates. If the controls a
 ## Use the panel
 
 - **Current** follows the question on screen. A green check means the available data marks the choice as correct. Several choices can have checks. Unmarked choices stay neutral. If several questions match equally, use **All** to search by wording.
-- **All** groups detected questions by lesson. Search includes question text, context, lesson names and options. The count reflects the data the player has made available so far.
+- **All** groups detected questions by lesson. With the search field empty, the panel scrolls to the active question when it changes. Page marks work in both tabs. Search includes question text, context, lesson names and options. The count reflects the data the player has made available so far.
 - **Copy current** copies one question. **Copy view** copies every filtered result, including results in collapsed groups.
 - **Refresh** rescans the page and retries a failed lookup. **IDs** shows identifiers and the matching method. The debugger toggle appears only when the player has a compatible debugger panel.
 - Drag the header or use **⇄** to switch sides. Resize from the lower right. **−** minimizes the panel while tracking continues. **×** stops tracking and closes it.
@@ -61,6 +61,15 @@ The script recognizes common LRN JSON and XML structures for topics, lessons, pa
 **Visible page** means the panel is using accessible controls on screen. It cannot confirm the right choices from those controls alone. A custom template, isolated frame, image-only activity, server-only grading or a player that supplies only one lesson may limit coverage. The panel does not infer missing answer keys. A panel entry can appear without a page mark if the script cannot locate a unique visible control in an accessible frame.
 
 ## Troubleshooting
+
+For scenarios split across paragraphs, keep the story, closing question and answer rows in view together. The script reads visible text within each accessible frame. It uses the scenario to distinguish questions with identical Yes/No choices.
+
+| Status beside Page marks | Meaning |
+| --- | --- |
+| **No unique question** | The visible content does not identify a single course question. Try scrolling the scenario into view. |
+| **No marked answer** | The question was identified, but the available data does not mark an answer. |
+| **No unique visible target** | The question has a marked answer, but its on-page control could not be identified uniquely. |
+| **1 choice marked** | The script identified the answer row and added its visual mark. You still choose the response yourself. |
 
 If **Current** is empty, open a question, scroll it into view, choose **Refresh**, then check **All**. If the session has expired, sign back in normally and rerun the snippet. If you see a lesson menu, open the lesson first.
 

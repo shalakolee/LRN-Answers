@@ -1,4 +1,4 @@
-// LRN Review 5.1 • Standalone DevTools snippet
+// LRN Review 5.2 • Standalone DevTools snippet
 // Run once in the LRN launcher. Use lrnPanelClose() to stop and remove it.
 // lrnAnswers({watch:true}) restarts. lrnAnswers(courseData, options) uses supplied data.
 (() => {
@@ -6,7 +6,7 @@
   const ID = '__lrn_answers_panel__';
   const PREFS = '__lrn_answers_ui_prefs__',
     POSITION = '__lrn_answers_panel_state__';
-  const VERSION = '5.1';
+  const VERSION = '5.2';
   const list = (v) => (v == null ? [] : Array.isArray(v) ? v : [v]);
   const object = (v) => v !== null && typeof v === 'object';
   const tidy = (v) =>
@@ -350,6 +350,7 @@
         pageId,
         questionId,
         row.question,
+        row.context,
         choices,
         pairs,
         sorting,
@@ -743,6 +744,83 @@
 
   const answersSelector =
     'input[type=radio],input[type=checkbox],[role=radio],[role=checkbox],[role=option]';
+  // LRN can render a single stored prompt as several independent paragraphs.
+  // Build a reading order per document, excluding hidden slides and player UI.
+  // Keep the nodes too, so the drawing code uses the same frame as the match.
+  function readPassage(d) {
+    const parts = [];
+    if (d.body) {
+      const walker = d.createTreeWalker(d.body, 4);
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        const el = n.parentElement;
+        if (
+          !el ||
+          !n.nodeValue.trim() ||
+          el.closest(
+            'script,style,noscript,template,nav,textarea,select,[role=navigation],#' +
+              ID +
+              ',#' +
+              MARKS_ID,
+          )
+        )
+          continue;
+        if (!visible(el)) continue;
+        const value = key(n.nodeValue);
+        if (value) parts.push({ el, value });
+      }
+    }
+    const words = parts.map((x) => x.value).join(' ');
+    return { doc: d, words: ' ' + words + ' ', parts };
+  }
+  function passageMatch(row, passages) {
+    const q = key(row.question);
+    if (!q || q === 'untitled question') return null;
+    const context = key(row.context);
+    let match = null;
+    for (const p of passages) {
+      const start = p.words.indexOf(' ' + q + ' ');
+      if (start < 0) continue;
+      const withContext = context.length >= 24 && p.words.includes(' ' + context + ' ' + q + ' ');
+      const score = (withContext ? context.length + 1 : 0) + q.length;
+      if (!match || score > match.score) match = { passage: p, score, start, withContext };
+    }
+    return match;
+  }
+  function passageAnchor(row, passages, d) {
+    const m = passageMatch(
+      row,
+      passages.filter((p) => p.doc === d),
+    );
+    if (!m) return null;
+    let offset = m.start;
+    for (const { el, value } of m.passage.parts) {
+      if (offset < value.length) return el;
+      offset -= value.length + 1;
+    }
+    return null;
+  }
+  // Some custom radio widgets place an invisible input in an icon wrapper
+  // and render the answer text in a sibling of that wrapper.
+  function choiceContainer(control) {
+    for (
+      let parent = control.parentElement, depth = 0;
+      parent && depth < 5;
+      parent = parent.parentElement, depth++
+    ) {
+      if (parent.matches('body,form,fieldset,[role=radiogroup],[role=group],nav')) break;
+      if (
+        [...parent.querySelectorAll(answersSelector)].some(
+          (other) => other !== control && !other.contains(control) && !control.contains(other),
+        )
+      )
+        break;
+      if (!visible(parent)) continue;
+      const label = rendered(parent);
+      if (label && label.length <= 600) return parent;
+    }
+    return null;
+  }
+
   function scan(docs) {
     const dbg = readDebug(debuggerNode(docs));
     const pageIds = new Set(),
@@ -788,8 +866,9 @@
         answersSelector;
       for (const el of d.querySelectorAll(selector)) {
         const control = el.matches(answersSelector);
+        const row = control ? choiceContainer(el) : null;
         const labels = control ? [...(el.labels || [])].filter(visible) : [];
-        if (!labels.length && !visible(el)) continue;
+        if (!row && !labels.length && !visible(el)) continue;
         for (const k of ['data-current-pageid', 'data-pageid', 'data-page-id', 'data-screen-id']) {
           const id = tidy(el.getAttribute(k));
           if (id)
@@ -809,17 +888,13 @@
           .split(/\s+/)
           .map((id) => (id ? rendered(d.getElementById(id)) : ''))
           .join(' ');
-        const parent = el.parentElement;
-        const row =
-          parent && parent !== d.body && parent.querySelectorAll(answersSelector).length === 1
-            ? parent
-            : null;
+        const rowText = rendered(row);
         const label = tidy(
           labels.map(rendered).join(' ') ||
-            el.getAttribute('aria-label') ||
             tidy(linked) ||
             t ||
-            rendered(el.closest('label,li') || row),
+            rowText ||
+            el.getAttribute('aria-label'),
         );
         if (!label || label.length > 600) continue;
         options.add(key(label));
@@ -827,7 +902,7 @@
           .split(/\s+/)
           .map((id) => id && d.getElementById(id))
           .find(visible);
-        const target = labels[0] || linkedEl || (row && rendered(row) === label ? row : el);
+        const target = row && key(rowText) === key(label) ? row : labels[0] || linkedEl || el;
         controls.push({ el, target, label });
         const wrap =
           el.closest(
@@ -872,6 +947,7 @@
       options,
       visibleRows,
       controls,
+      passages: docs.map(readPassage),
     };
   }
   function detect(sheet, s) {
@@ -907,6 +983,26 @@
           : 'content';
     const base = { ...none, pageMatchCount: exact.length, narrowedMatchCount: narrowed.length };
     const candidates = narrowed.length ? narrowed : pool;
+    // An exact visible scenario is stronger evidence than stale page metadata.
+    // Never use the order of Yes/No rows to settle a tie.
+    const long = sheet
+      .map((row) => ({ row, hit: passageMatch(row, s.passages) }))
+      .filter((x) => x.hit?.score >= 24);
+    if (long.length) {
+      const resolved = long.filter((x) => x.hit.withContext);
+      const strong = resolved.length ? resolved : long;
+      const eligible = strong.filter((x) => candidates.includes(x.row));
+      const choices = eligible.length ? eligible : strong;
+      if (choices.length === 1) {
+        const { row, hit } = choices[0];
+        return {
+          ...base,
+          narrowedMatchCount: 1,
+          match: row,
+          matchMethod: hit.withContext ? 'scenario+prompt' : 'visiblePrompt',
+        };
+      }
+    }
     const explicit = candidates.filter((r) => r.questionId && questionIds.has(r.questionId));
     if (explicit.length === 1) return { ...base, match: explicit[0], matchMethod: 'questionId' };
     const scores = candidates
@@ -921,6 +1017,10 @@
       .sort((a, b) => b.score - a.score);
     const best = scores[0];
     if (!best || best.score === scores[1]?.score) return base;
+    const binary =
+      best.row.choices.length === 2 &&
+      best.row.choices.every((c) => ['yes', 'no', 'true', 'false'].includes(key(c.text)));
+    if (binary && !best.prompt && !exact.length && !titled.length && !related.length) return base;
     const titledPage =
       method === 'pageTitle' &&
       candidates.length === 1 &&
@@ -1095,7 +1195,7 @@
     '[draggable=true],[data-dropzone],[data-target-id],[class*="drag" i],[class*="drop" i],[class*="match" i],[class*="card" i],[class*="tile" i],[class*="bucket" i],[class*="category" i]';
   const optionSelector =
     interactive +
-    ',[class*="answer" i],[class*="option" i],[class*="choice" i],[class*="radio" i],[class*="checkbox" i],[data-choice-id]';
+    ',[tabindex="0"],[class*="response" i],mat-radio-button,mat-checkbox,[class*="answer" i],[class*="option" i],[class*="choice" i],[class*="radio" i],[class*="checkbox" i],[data-choice-id]';
   const labelKey = (v) =>
     tidy(v)
       .normalize('NFKC')
@@ -1122,11 +1222,13 @@
     for (const doc of docs) {
       if (!doc.body) continue;
       const byLabel = new Map();
-      const prompt = [
-        ...doc.querySelectorAll(
-          'legend,p,h1,h2,h3,h4,[role=heading],[class*="prompt" i],[class*="question" i]',
-        ),
-      ].find((el) => visible(el) && key(rendered(el)) === key(q.question));
+      const prompt =
+        passageAnchor(q, s.passages, doc) ||
+        [
+          ...doc.querySelectorAll(
+            'legend,p,h1,h2,h3,h4,[role=heading],[class*="prompt" i],[class*="question" i]',
+          ),
+        ].find((el) => visible(el) && key(rendered(el)) === key(q.question));
       const scopeSelector =
         '[data-question-id],[data-questionid],fieldset,[class*="question-container" i],[class*="quiz-item" i]';
       const scope = prompt?.closest(scopeSelector);
@@ -1174,6 +1276,23 @@
         if (lookup(name)) record(el, name);
         else if (el.hasAttribute('aria-label')) record(el, el.getAttribute('aria-label'));
       }
+      // Some skins use plain clickable rows without a label or radio role.
+      // Require a matched prompt, an exact option name and a clickable ancestor.
+      if (!matching && prompt && byLabel.size < names.size) {
+        const passage = s.passages.find((p) => p.doc === doc);
+        for (const { el, value } of passage?.parts || []) {
+          if (!names.has(value)) continue;
+          for (let parent = el; parent && parent !== doc.body; parent = parent.parentElement) {
+            const label = rendered(parent);
+            if (!lookup(label)) break;
+            if (
+              parent.matches('[onclick]') ||
+              doc.defaultView.getComputedStyle(parent).cursor === 'pointer'
+            )
+              record(parent, label);
+          }
+        }
+      }
       const unique = new Map();
       for (const [label, els] of byLabel) {
         const outer = [...els].filter(
@@ -1188,6 +1307,8 @@
             visible(e) &&
             (e.getAttribute('data-question-id') || e.getAttribute('data-questionid')) === q.questionId,
         );
+      if (!matching && s.passages.some((p) => p.doc !== doc && passageMatch(q, [p])) && !prompt)
+        continue;
       if (!unique.size || (!prompt && !definiteId && unique.size < 2 && expected.length > 1)) continue;
       // Prefer the question's document over unrelated launcher controls.
       candidates.push({ unique, score: (definiteId ? 2000 : 0) + (prompt ? 1000 : 0) + unique.size });
@@ -1740,6 +1861,7 @@
         match = r?.current.match;
       const changed = lastMatch !== match;
       lastMatch = match;
+      const follow = !currentOnly && match && !search.value.trim() && (changed || reset);
       const previousScroll = body.scrollTop;
       rows = currentOnly ? (match ? [match] : []) : [...(r?.sheet || [])];
       if (!currentOnly && search.value.trim()) {
@@ -1774,7 +1896,11 @@
             ' marked'
           : match?.correct.length || match?.pairs?.length
             ? 'No unique visible target'
-            : '';
+            : match
+              ? 'No marked answer'
+              : r?.sheet.length && !video.hasVideo()
+                ? 'No unique question'
+                : '';
       title.textContent = r?.courseTitle || document.title || 'Course';
       title.title = title.textContent;
       status.textContent = state.busy ? 'Loading' : state.watching ? '● Live' : 'Paused';
@@ -1821,7 +1947,10 @@
           const g = element(body, 'details');
           g.dataset.group = gid;
           element(g, 'summary', '', items[0].lesson + ' (' + items.length + ')');
-          g.open = groups.get(gid) ?? (!!search.value || items.includes(match) || byLesson.size === 1);
+          g.open =
+            follow && items.includes(match)
+              ? true
+              : (groups.get(gid) ?? (!!search.value || items.includes(match) || byLesson.size === 1));
           for (const item of items) card(g, item, item === match);
           g.addEventListener('toggle', () => {
             if (g.isConnected) groups.set(gid, g.open);
@@ -1829,6 +1958,11 @@
         }
       }
       body.scrollTop = reset || (currentOnly && changed) ? 0 : previousScroll;
+      if (follow) {
+        const active = body.querySelector('article.active');
+        if (active)
+          body.scrollTop += active.getBoundingClientRect().top - body.getBoundingClientRect().top - 6;
+      }
     }
     search.addEventListener('input', () => {
       groups.clear();
